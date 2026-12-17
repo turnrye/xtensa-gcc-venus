@@ -161,7 +161,7 @@ no FE_INVALID on NaN (`pr91323`; upstream GCC emits LTGT as a quiet
 | Path | What | License |
 |---|---|---|
 | `overlay/` | Core description for binutils and GCC, from the core's configuration overlay | `xtensa-modules.c`: MIT; `xtensa-config.h`: GPL-2.0-or-later |
-| `cadence/xtensa/` | Cadence runtime headers (HAL, XOS, core config) | MIT (notice in each file) |
+| `cadence/xtensa/` | Cadence runtime headers (HAL, core config; XOS comes with its sources, in [csk6-dsp-fw](https://github.com/OpenRTX/csk6-dsp-fw)'s `modules/xos`) | MIT (notice in each file) |
 | `cadence/hal-src/` | Cadence HAL sources | MIT (notice in each file) |
 | `compat/` | Replacements for the TIE intrinsic headers and two Cadence headers that can't be redistributed | GPL-3.0-or-later |
 | `patches/gcc/` | GCC changes: HiFi4 FPU support | GPL-3.0-or-later |

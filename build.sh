@@ -25,7 +25,13 @@ chmod -R u+w "$stage"
 mkdir -p work/overlay src
 tar czf work/overlay/xtensa_venus_hifi4.tar.gz -C "$stage" .
 
+# Build as the calling user: rootless podman maps the user, docker doesn't.
+case $("$CONTAINER" --version) in
+    podman*) user=--userns=keep-id ;;
+    *) user="--user=$(id -u):$(id -g)" ;;
+esac
+
 $CONTAINER build -t xtensa-gcc-build -f Containerfile .
-$CONTAINER run --rm --userns=keep-id --security-opt label=disable \
+$CONTAINER run --rm "$user" --security-opt label=disable \
     -v "$PWD:/work" -w /work xtensa-gcc-build \
     sh -c 'DEFCONFIG=defconfig ct-ng defconfig && ct-ng build.$(nproc)'

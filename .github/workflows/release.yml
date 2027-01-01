@@ -1,90 +1,89 @@
 # SPDX-FileCopyrightText: 2026 ea5jqp
+# SPDX-FileCopyrightText: 2026 Ryan Turner
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Build the toolchain and pack it with package.sh. A tag v* publishes the
-# tarball and its SHA-256 as a release; a manual run only keeps them as the
-# run's artifact.
+# Releases with release-please (release-please-config.json), as in
+# csk6-dsp-fw: every push to main updates one release pull request, whose
+# version and CHANGELOG.md follow the Conventional Commits since the last
+# release. Merging it tags the release and creates it as a draft; the
+# toolchain is then built from that commit, without the cache, and the release
+# is published once the package is attached.
+#
+# The jobs run in the same workflow because the tag release-please creates
+# with GITHUB_TOKEN does not start other workflows. The toolchain is built with a
+# read-only token; the jobs that can write to the repository run none of it.
 name: Release
 
 on:
   push:
-    tags: ['v*']
-  workflow_dispatch:
+    branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  build:
+  release-please:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
-
-      # gmplib.org sometimes serves CI something else, and crosstool-NG stops
-      # at a bad checksum without trying the GNU mirror. It takes a tarball in
-      # src/ as is, so this checks it against crosstool-NG's own SHA-512.
-      - name: Fetch GMP from the GNU mirror
-        run: |
-          f=gmp-6.3.0.tar.xz
-          mkdir -p src
-          curl -fsSL --retry 3 -o src/$f https://ftpmirror.gnu.org/gnu/gmp/$f
-          echo "e85a0dab5195889948a3462189f0e0598d331d3457612e2d3350799dba2e244316d256f8161df5219538eb003e4b5343f989aaa00f96321559063ed8c8f29fd2  src/$f" \
-              | sha512sum -c
-
-      - name: Build the toolchain
-        run: |
-          grep -m1 'model name' /proc/cpuinfo
-          ./build.sh
-
-      - name: Check that it compiles for the HiFi4
-        run: |
-          bin=x-tools/xtensa-venus-elf/bin
-          $bin/xtensa-venus-elf-gcc --version
-          printf 'float f(float a, float b, float c) { return a * b + c; }\n' > smoke.c
-          $bin/xtensa-venus-elf-gcc -mlongcalls -O2 -c smoke.c -o smoke.o
-          $bin/xtensa-venus-elf-objdump -d smoke.o | grep -q 'madd\.s'
-          $bin/xtensa-venus-elf-gcc -mlongcalls -O2 -Ihwfp/include \
-              -c hwfp/src/hwfp_vec.S -o hwfp_vec.o
-          rm smoke.c smoke.o hwfp_vec.o
-
-      - name: Pack it
-        run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then version=$GITHUB_REF_NAME
-          else version=g$(git rev-parse --short=12 HEAD); fi
-          ./package.sh "$version" dist
-
-      - uses: actions/upload-artifact@v4
+      - id: release
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
-          name: toolchain
-          path: dist/
-          if-no-files-found: error
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
 
-      - name: Keep the build log on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
-          if-no-files-found: ignore
+  toolchain:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/toolchain.yml
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
+      version: ${{ needs.release-please.outputs.tag_name }}
+      release: true
 
-  release:
-    if: github.ref_type == 'tag'
-    needs: build
+  publish:
+    needs: [release-please, toolchain]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: toolchain
           path: dist
 
-      - name: Publish the release
+      - name: Attach the package and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          VERSIONS: ${{ needs.toolchain.outputs.versions }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-              --title "xtensa-gcc-venus $GITHUB_REF_NAME" \
-              --notes "Linux x86_64. Unpack it and point XTENSA_GCC_VENUS at the top directory. SHA-256 in the .sha256 file."
+          file=xtensa-gcc-venus-$TAG-linux-x86_64.tar.xz
+          (cd dist && sha256sum -c "$file.sha256")
+          gh release upload "$TAG" "dist/$file" "dist/$file.sha256" --clobber
+          {
+              # Without the package section of an earlier attempt.
+              gh release view "$TAG" --json body --jq .body | sed '/^### Package$/,$d'
+              echo
+              echo "### Package"
+              echo
+              echo "$VERSIONS, for Linux x86_64 (glibc 2.34 or later). Unpack it and point \`XTENSA_GCC_VENUS\` at the top directory."
+              echo
+              echo "SHA-256 of \`$file\`: \`$(cut -d' ' -f1 "dist/$file.sha256")\`"
+              echo
+              echo "Source: this repository at \`$TAG\`. \`build.sh\` downloads the upstream sources and checks them; the licenses are in the package's \`LICENSES/\` and \`x-tools/xtensa-venus-elf/share/licenses/\`."
+          } > notes.md
+          gh release edit "$TAG" --notes-file notes.md --draft=false

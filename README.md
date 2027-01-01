@@ -43,6 +43,15 @@ it) or built with xt-clang and linked in.
 
 The toolchain ends up in `x-tools/xtensa-venus-elf/`.
 
+### CI
+
+`.github/workflows/ci.yml` builds the toolchain for every pull request and push to
+`main`, packs it with `package.sh`, and tests the unpacked package: it compiles for
+the FPU, assembles `hwfp`, and builds csk6-dsp-fw's `audio_fw`. A change that doesn't
+touch what `build.sh` reads reuses the toolchain of an earlier run. The tests in
+`tests/` need Cadence's simulator, so CI doesn't run them: run them before merging a
+change to the GCC patch.
+
 ### Releases
 
 `.github/workflows/release.yml` builds the toolchain on GitHub and packs it with

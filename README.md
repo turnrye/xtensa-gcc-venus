@@ -52,14 +52,7 @@ touch what `build.sh` reads reuses the toolchain of an earlier run. The tests in
 `tests/` need Cadence's simulator, so CI doesn't run them: run them before merging a
 change to the GCC patch.
 
-### Releases
-
-`.github/workflows/release.yml` builds the toolchain on GitHub and packs it with
-`package.sh`: a tag `v*` publishes
-`xtensa-gcc-venus-<tag>-linux-x86_64.tar.xz` and its SHA-256 as a release; a
-manual run keeps them as the run's artifact. The tarball has this repository's
-layout (`x-tools/xtensa-venus-elf/` plus `cadence/`, `compat/`, `cmake/`,
-`hwfp/`), so its top directory works as `XTENSA_GCC_VENUS`.
+### Reproducible builds
 
 The build is pinned so that the same commit gives the same toolchain: the
 Ubuntu base image by digest, its packages by an Ubuntu snapshot date
@@ -180,6 +173,85 @@ expect other targets' optimizations (`uninit-*`, `visibility-d`, ...);
 no FE_INVALID on NaN (`pr91323`; upstream GCC emits LTGT as a quiet
 `ueq.s`).
 
+## Releases
+
+Versions are `<GCC version>-sp.<N>`: `v14.2.0-sp.3` is the third release of this
+toolchain with GCC 14.2.0 (`sp` is for "service pack"). The number says nothing about
+compatibility: read the release notes, where breaking changes come first.
+
+Each release has `xtensa-gcc-venus-<tag>-linux-x86_64.tar.xz` and its SHA-256. The
+tarball has this repository's layout, so its top directory works as `XTENSA_GCC_VENUS`.
+
+### Make a release
+
+[release-please](https://github.com/googleapis/release-please) does the work; you merge
+one pull request.
+
+1. Open the pull request named `chore(main): release <version>`. It appears, and is kept
+   up to date, once `main` has something to release.
+2. Read its changelog. That is what users will see.
+3. Approve its CI run if GitHub asks for it, and wait until the checks pass.
+4. Merge it with **Squash and merge**. This starts the release.
+5. Wait about 30 minutes for the **Release** workflow in the Actions tab. It builds the
+   toolchain from scratch and then publishes the release.
+6. Check that the release has the `.tar.xz` and the `.sha256`.
+7. Update csk6-dsp-fw: set `VERSION` and `SHA256` in its
+   `.github/actions/xtensa-gcc-venus/action.yml`. The SHA-256 is in the release notes.
+
+### Move to a new GCC version
+
+Put the new version in the footer of the commit that changes GCC:
+
+```
+build(gcc): update to GCC 14.3.0
+
+Release-As: 14.3.0-sp.1
+```
+
+Then make a release as above. Without the footer, the release pull request's CI fails,
+because its version names the old GCC.
+
+### If the Release workflow fails
+
+Nothing is public yet: the release is still a draft.
+
+- **A download or the runner failed:** open the run and choose **Re-run failed jobs**.
+- **The code is wrong:** delete the draft release, merge a fix, and release the next
+  number. Leave the tag; the number isn't used again.
+
+## Commit messages
+
+Commit subjects follow [Conventional Commits](https://www.conventionalcommits.org/):
+`type(area): summary`, where the area is the component, as in
+
+```
+feat(gcc): vectorize 2 x float on the HiFi4 FPU
+fix(package): stop when tar fails
+build: pin the build container
+```
+
+| Type | Use for | In the changelog |
+|---|---|---|
+| `feat` | something the toolchain can do that it couldn't | Features |
+| `fix` | a bug fix | Bug Fixes |
+| `perf` | faster or smaller generated code | Performance |
+| `build` | the build: container, crosstool-NG, GCC version | Build |
+| `revert` | reverting an earlier commit | Reverts |
+| `docs`, `ci`, `refactor`, `test`, `style`, `chore` | everything else | not listed, no release on its own |
+
+`type(area)!: summary`, or a `BREAKING CHANGE:` footer, marks a change that firmware has
+to follow. `.github/workflows/commits.yml` checks every commit of a pull request and its
+title with the same rules as csk6-dsp-fw: the summary starts in lower case, and lines
+stay within 100 characters. To check before pushing:
+
+```sh
+npx -p @commitlint/cli -p @commitlint/config-conventional commitlint \
+    --extends @commitlint/config-conventional --from origin/main
+```
+
+The history is linear. Pull requests are merged with "Rebase and merge", which keeps
+their commits, and release pull requests are squashed.
+
 ## Contents
 
 | Path | What | License |
@@ -192,7 +264,7 @@ no FE_INVALID on NaN (`pr91323`; upstream GCC emits LTGT as a quiet
 | `patches/isl/` | ISL: built for generic x86-64, not for the build machine's CPU | MIT |
 | `tests/` | FPU tests, GCC testsuite harness | GPL-3.0-or-later |
 | `hwfp/` | FPU helpers | GPL-3.0-or-later; tanh/sigmoid from Opus, BSD-3-Clause (`LICENSES/BSD-3-Clause-Opus.txt`) |
-| `build.sh`, `package.sh`, `defconfig`, `Containerfile`, `cmake/`, `.github/` | Build and release files | GPL-3.0-or-later |
+| `build.sh`, `package.sh`, `defconfig`, `Containerfile`, `cmake/`, `.github/`, `release-please-config.json`, `.release-please-manifest.json` | Build and release files | GPL-3.0-or-later |
 
 Changed from Cadence's originals: `cadence/xtensa/config/system.h` selects newlib
 as the C library.

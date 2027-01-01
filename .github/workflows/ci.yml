@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Ryan Turner
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Build, pack and test the toolchain. A change that doesn't touch the
+# compiler's inputs reuses the toolchain from the cache and takes a minute
+# instead of 20.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  toolchain:
+    uses: ./.github/workflows/toolchain.yml
+    with:
+      cache: true

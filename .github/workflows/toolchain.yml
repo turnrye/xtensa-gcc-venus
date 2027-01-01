@@ -22,6 +22,10 @@ on:
         description: Reuse a toolchain already built from the same inputs
         type: boolean
         default: false
+      release:
+        description: Check that the release's version names the GCC that was built
+        type: boolean
+        default: false
     outputs:
       versions:
         description: Versions of the GNU tools in the package
@@ -95,6 +99,19 @@ jobs:
           binutils=$("$bin-ld" --version | sed -n '1s/.* //p')
           echo "versions=GCC $("$bin-gcc" -dumpfullversion), binutils $binutils, newlib $newlib" \
               | tee -a "$GITHUB_OUTPUT"
+
+      # release-please only counts releases; the GCC version in front comes from
+      # the last one, or from a Release-As footer.
+      - name: Check the release's version
+        if: inputs.release
+        run: |
+          version=$(jq -r '."."' .release-please-manifest.json)
+          gcc=$("$XTENSA_GCC_VENUS/x-tools/xtensa-venus-elf/bin/xtensa-venus-elf-gcc" -dumpfullversion)
+          case $version in
+              "$gcc"-sp.*) echo "$version: GCC $gcc" ;;
+              *) echo "::error::Release $version has GCC $gcc; release it with a 'Release-As: $gcc-sp.1' footer"
+                 exit 1 ;;
+          esac
 
       # Its main user, at a known commit: compiles and links whole programs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

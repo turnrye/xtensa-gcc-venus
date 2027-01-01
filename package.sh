@@ -26,14 +26,15 @@ test -x x-tools/xtensa-venus-elf/bin/xtensa-venus-elf-gcc || {
 }
 
 mkdir -p "$out"
+# tar and xz in two steps: in a pipe, sh would ignore tar failing.
 # S: leave symbolic link targets alone, they are relative
 tar --sort=name --mtime="@$epoch" \
     --owner=0 --group=0 --numeric-owner --mode='u+rwX,go=rX' \
     --pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime \
     --exclude=x-tools/xtensa-venus-elf/build.log.bz2 \
     --transform="s,^,$name/,S" \
-    -cf - LICENSE LICENSES README.md cadence cmake compat hwfp \
-          x-tools/xtensa-venus-elf \
-    | xz -T1 -6 > "$out/$name.tar.xz"
+    -cf "$out/$name.tar" LICENSE LICENSES README.md cadence cmake compat hwfp \
+          x-tools/xtensa-venus-elf
+xz -T1 -6 -f "$out/$name.tar"
 (cd "$out" && sha256sum "$name.tar.xz" > "$name.tar.xz.sha256")
 cat "$out/$name.tar.xz.sha256"
